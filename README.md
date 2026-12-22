@@ -208,7 +208,7 @@ The in-memory replay store is per-process and bounded. Under a valid-signature f
 PYTHONPATH=src python3 -m unittest discover -s tests
 ```
 
-200 deterministic tests cover all six providers, provider aliases, strict hex and base64 rejection, timestamp edges, key rotation, multi-signature replay bypass attempts, pre-auth store poisoning, raw-body type enforcement, replay-store caps and concurrency, and header normalization.
+The deterministic tests cover all six providers, provider aliases, strict hex and base64 rejection, timestamp edges, key rotation, multi-signature replay bypass attempts, pre-auth store poisoning, raw-body type enforcement, replay-store caps and concurrency, and header normalization.
 
 ## License
 
