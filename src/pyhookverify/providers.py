@@ -77,7 +77,7 @@ def register_alias(alias: str, provider_name: str, *, replace: bool = False) -> 
         raise HookVerifyError("invalid_config", "alias must be an ASCII token")
     target = get_provider(provider_name).name
     key = alias.lower()
-    if key in _REGISTRY:
+    if any(name.lower() == key for name in _REGISTRY):
         raise HookVerifyError("duplicate_provider", "alias %s is a provider name" % alias)
     if key in _ALIASES and not replace:
         raise HookVerifyError("duplicate_provider", "alias %s already registered" % alias)

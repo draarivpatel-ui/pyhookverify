@@ -495,6 +495,12 @@ class AliasTests(unittest.TestCase):
             self.assertEqual(cm.exception.code, "duplicate_provider")
         self.assertEqual(get_provider("github").name, "github")
 
+    def test_alias_cannot_shadow_mixed_case_provider_name(self):
+        register_provider(Provider("MixedCase-Acme", lambda h, b: (None, [], b)))
+        with self.assertRaises(HookVerifyError) as cm:
+            register_alias("mixedcase-acme", "svix")
+        self.assertEqual(cm.exception.code, "duplicate_provider")
+
     def test_provider_cannot_shadow_alias(self):
         for replace in (False, True):
             with self.assertRaises(HookVerifyError) as cm:
