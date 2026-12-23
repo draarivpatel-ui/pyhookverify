@@ -6,7 +6,7 @@ Typical use::
 
     verifier = WebhookVerifier(secrets=["current", "previous"], provider="github")
     try:
-        result = verifier.verify(dict(request.headers), request.body)
+        result = verifier.verify(request.headers, request.body)
     except HookVerifyError as exc:
         return {"error": exc.code}, 401
 """
