@@ -108,5 +108,30 @@ class SvixHeaderTests(unittest.TestCase):
         self.assertEqual(cm.exception.code, "invalid_encoding")
 
 
+class OddInputTests(unittest.TestCase):
+    def test_repeated_header_counts_whatever_its_type(self):
+        good = "sha256=" + digest(b"s", b"{}").hex()
+        for headers in (
+            {"X-Hub-Signature-256": [good, b"sha256=00"]},
+            {"X-Hub-Signature-256": good, "x-hub-signature-256": b"sha256=00"},
+        ):
+            with self.subTest(headers=headers):
+                with self.assertRaises(HookVerifyError) as cm:
+                    WebhookVerifier(["s"], "github").verify(headers, b"{}")
+                self.assertEqual(cm.exception.code, "duplicate_header")
+
+    def test_secret_that_is_not_text_is_a_clean_error(self):
+        with self.assertRaises(HookVerifyError) as cm:
+            WebhookVerifier(["abc\udcff"], "github")
+        self.assertEqual(cm.exception.code, "invalid_secret")
+
+    def test_same_body_at_two_endpoints_is_two_deliveries(self):
+        store = MemoryReplayStore()
+        headers = {"X-Shopify-Hmac-Sha256": base64.b64encode(digest(b"s", b"{}")).decode()}
+        for topic in ("orders/create", "orders/paid"):
+            WebhookVerifier(["s"], "shopify", replay_store=store, endpoint_id=topic).verify(headers, b"{}")
+        self.assertEqual(len(store), 2)
+
+
 if __name__ == "__main__":
     unittest.main()

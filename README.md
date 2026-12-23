@@ -54,6 +54,7 @@ Pass `request.headers` itself, not `dict(request.headers)`. In FastAPI and Starl
 ## Limits
 
 - For GitHub, Shopify and Linear this library checks the body only and reads no time from it. An old delivery is refused only while the replay store remembers it, which is 10 minutes with the default store. To remember longer, pass a store with a longer `ttl_seconds`, for example `WebhookVerifier(secrets, "github", replay_store=MemoryReplayStore(ttl_seconds=86400))` for one day. It still keeps at most `max_entries` deliveries, 4096 unless you pass more. If that matters, also keep the delivery ID in your own database.
+- For the same three providers, two deliveries with exactly the same body count as one, so while the replay store remembers the first, the second is refused as `replay`. Shopify, for example, sends one delivery per subscription. Give each topic or subscription its own URL, and its own verifier with its own `endpoint_id`.
 - A delivery counts as used as soon as `verify` succeeds. If your own code fails after that and the sender tries again with the same signed bytes, the second try is refused as `replay` while the store remembers it. Save the body before you do slow work.
 - The default store lives in memory. It is lost on restart, is not shared between processes, and drops the oldest entry after 4096 deliveries.
 - If you pass your own `MemoryReplayStore`, its `ttl_seconds` must be longer than twice `tolerance_seconds`. The default store does this by itself.
