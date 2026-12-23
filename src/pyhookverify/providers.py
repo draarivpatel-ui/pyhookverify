@@ -111,7 +111,11 @@ def provider_aliases() -> Dict[str, str]:
 
 
 def _get_headers(headers: Headers, name: str, *, required: bool = True) -> List[str]:
-    """Return all values for a case-insensitive header name, preserving order."""
+    """Return all values for a case-insensitive header name, preserving order.
+
+    Values that are not strings are kept, so that a repeated header still counts
+    as repeated. ``_one_header`` refuses them.
+    """
     target = name.lower()
     found: List[str] = []
     for key, value in headers.items():
@@ -120,7 +124,9 @@ def _get_headers(headers: Headers, name: str, *, required: bool = True) -> List[
         if isinstance(value, str):
             found.append(value)
         elif isinstance(value, (list, tuple)):
-            found.extend(v for v in value if isinstance(v, str))
+            found.extend(value)
+        elif value is not None:
+            found.append(value)
     if required and not found:
         raise HookVerifyError("missing_header", "missing required header: %s" % name)
     return found
@@ -284,7 +290,10 @@ def _decode_standard_webhook_secret(value: str) -> bytes:
 def _prepared_secret(secret: str, provider_name: str) -> bytes:
     if provider_name == "svix" and secret.startswith("whsec_"):
         return _decode_standard_webhook_secret(secret[len("whsec_"):])
-    return secret.encode("utf-8")
+    try:
+        return secret.encode("utf-8")
+    except UnicodeEncodeError:
+        raise HookVerifyError("invalid_secret", "secret is not valid text") from None
 
 
 BUILTIN_PROVIDERS: Tuple[Provider, ...] = (
