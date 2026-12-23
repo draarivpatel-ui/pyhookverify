@@ -44,6 +44,7 @@ class Provider:
         return self.parser(headers, raw_body)
 
 
+# Lowercased provider name -> provider, so lookups ignore case.
 _REGISTRY: Dict[str, Provider] = {}
 # Lowercased alias -> canonical registered provider name.
 _ALIASES: Dict[str, str] = {}
@@ -58,11 +59,12 @@ def register_provider(provider: Provider, *, replace: bool = False) -> None:
         raise HookVerifyError("invalid_config", "provider name must be an ASCII token")
     if not callable(provider.parser):
         raise HookVerifyError("invalid_config", "provider parser must be callable")
-    if name in _REGISTRY and not replace:
+    key = name.lower()
+    if key in _REGISTRY and not replace:
         raise HookVerifyError("duplicate_provider", "provider %s already registered" % name)
-    if name.lower() in _ALIASES:
+    if key in _ALIASES:
         raise HookVerifyError("duplicate_provider", "provider name %s is an alias" % name)
-    _REGISTRY[name] = provider
+    _REGISTRY[key] = provider
 
 
 def register_alias(alias: str, provider_name: str, *, replace: bool = False) -> None:
@@ -77,7 +79,7 @@ def register_alias(alias: str, provider_name: str, *, replace: bool = False) -> 
         raise HookVerifyError("invalid_config", "alias must be an ASCII token")
     target = get_provider(provider_name).name
     key = alias.lower()
-    if any(name.lower() == key for name in _REGISTRY):
+    if key in _REGISTRY:
         raise HookVerifyError("duplicate_provider", "alias %s is a provider name" % alias)
     if key in _ALIASES and not replace:
         raise HookVerifyError("duplicate_provider", "alias %s already registered" % alias)
@@ -89,7 +91,7 @@ def get_provider(name: str) -> Provider:
     if not isinstance(name, str):
         raise HookVerifyError("unknown_provider", "provider must be a string")
     key = name.lower()
-    key = _ALIASES.get(key, key)
+    key = _ALIASES.get(key, key).lower()
     if key not in _REGISTRY:
         raise HookVerifyError("unknown_provider", "unknown provider: %s" % name)
     return _REGISTRY[key]
@@ -100,7 +102,7 @@ def registered_providers() -> Tuple[str, ...]:
 
     Aliases are not included; see ``provider_aliases()``.
     """
-    return tuple(sorted(_REGISTRY))
+    return tuple(sorted(provider.name for provider in _REGISTRY.values()))
 
 
 def provider_aliases() -> Dict[str, str]:
@@ -221,26 +223,35 @@ def _stripe(headers: Headers, raw_body: bytes) -> ParsedMessage:
 
 
 def _svix(headers: Headers, raw_body: bytes) -> ParsedMessage:
-    message_id = _one_header(headers, "webhook-id")
-    timestamp_text = _one_header(headers, "webhook-timestamp")
-    signature_header = _one_header(headers, "webhook-signature")
+    # Svix sends svix-* names by default, Standard Webhooks sends webhook-*.
+    # One set is read as a whole, so values from the two are never mixed.
+    parts = ("id", "timestamp", "signature")
+    branded = not any(_get_headers(headers, "webhook-" + part, required=False) for part in parts) and any(
+        _get_headers(headers, "svix-" + part, required=False) for part in parts
+    )
+    prefix = "svix-" if branded else "webhook-"
+    message_id = _one_header(headers, prefix + "id")
+    timestamp_text = _one_header(headers, prefix + "timestamp")
+    signature_header = _one_header(headers, prefix + "signature")
     assert message_id is not None and timestamp_text is not None and signature_header is not None
-    if not message_id.strip():
-        raise HookVerifyError("missing_header", "empty webhook-id")
-    timestamp = parse_timestamp(timestamp_text.strip(), "webhook-timestamp")
+    try:
+        message_id_bytes = message_id.strip().encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise HookVerifyError("invalid_encoding", "%sid is not valid text" % prefix) from exc
+    timestamp = parse_timestamp(timestamp_text.strip(), prefix + "timestamp")
     candidates: List[bytes] = []
     # Standard Webhooks uses a space-separated list of "v1,<base64>" values.
     for chunk in signature_header.split():
         if "," not in chunk:
-            raise HookVerifyError("invalid_signature", "malformed webhook-signature field")
+            raise HookVerifyError("invalid_signature", "malformed %ssignature field" % prefix)
         version, raw_sig = chunk.split(",", 1)
         if version.lower() != "v1":
             continue
-        candidates.append(decode_base64(raw_sig, "webhook-signature"))
+        candidates.append(decode_base64(raw_sig, prefix + "signature"))
     if not candidates:
-        raise HookVerifyError("invalid_signature", "no v1 webhook-signature found")
+        raise HookVerifyError("invalid_signature", "no v1 %ssignature found" % prefix)
     payload = (
-        message_id.strip().encode("utf-8")
+        message_id_bytes
         + b"."
         + str(timestamp).encode("ascii")
         + b"."

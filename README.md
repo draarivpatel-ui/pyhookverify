@@ -1,36 +1,63 @@
 # pyhookverify
 
-Zero-dependency HMAC webhook signature verification and replay protection for Python 3.9+.
+pyhookverify checks that a webhook really came from GitHub, Stripe, Slack, Shopify, Linear or Svix, and refuses the same delivery twice. You give it the shared secret, the request headers and the raw body.
 
-`pyhookverify` verifies webhook signatures over the exact bytes received on the wire. It uses only the Python standard library, compares signatures in constant time after a length check, and consumes replay keys only after a signature has been cryptographically verified.
+It needs Python 3.9 or newer and nothing else. Signatures are checked over the exact bytes received and compared in constant time.
 
 ## Install
 
 ```bash
-pip install pyhookverify
+pip install git+https://github.com/draarivpatel-ui/pyhookverify
 ```
 
-No runtime dependencies. Python 3.9 through 3.13 are supported.
+The package is not on PyPI yet, so `pip install pyhookverify` does not work.
 
 ## Quick start
 
+This example signs a body the way GitHub does, so you can run it as it is.
+
 ```python
+import hashlib
+import hmac
+
 from pyhookverify import HookVerifyError, WebhookVerifier
 
-verifier = WebhookVerifier(
-    secrets=["current-secret", "previous-secret"],
-    provider="github",
-)
+verifier = WebhookVerifier(secrets=["current-secret", "previous-secret"], provider="github")
 
-def handle_request(request):
+body = b'{"zen": "Keep it logically awesome."}'
+signature = hmac.new(b"previous-secret", body, hashlib.sha256).hexdigest()
+headers = {"X-Hub-Signature-256": "sha256=" + signature}
+
+print(verifier.verify(headers, body).as_dict()["secret_index"])
+
+for name, sent in (("same delivery again", body), ("changed body", body + b" ")):
     try:
-        result = verifier.verify(dict(request.headers), request.body)
+        verifier.verify(headers, sent)
     except HookVerifyError as exc:
-        return {"error": exc.code}, 401
-    return process(request.body), 200
+        print(name, "->", exc.code)
 ```
 
+Output:
+
+```text
+1
+same delivery again -> replay
+changed body -> invalid_signature
+```
+
+`1` means the second secret matched. In a real app, pass the framework's own headers object and the raw body, as in the framework examples below.
+
 Always pass the raw request body (`bytes`, `bytearray`, or `memoryview`). Passing a parsed `dict`, `list`, `int`, or re-serialized JSON string raises `HookVerifyError` with code `invalid_body`. This prevents verification against bytes that differ from what the provider signed.
+
+Pass `request.headers` itself, not `dict(request.headers)`. In FastAPI and Starlette, `dict()` keeps only the first of two headers with the same name, so a doubled signature header would go unnoticed.
+
+## Limits
+
+- For GitHub, Shopify and Linear this library checks the body only and reads no time from it. An old delivery is refused only while the replay store remembers it, which is 10 minutes with the default store. To remember longer, pass a store with a longer `ttl_seconds`, for example `WebhookVerifier(secrets, "github", replay_store=MemoryReplayStore(ttl_seconds=86400))` for one day. It still keeps at most `max_entries` deliveries, 4096 unless you pass more. If that matters, also keep the delivery ID in your own database.
+- A delivery counts as used as soon as `verify` succeeds. If your own code fails after that and the sender tries again with the same signed bytes, the second try is refused as `replay` while the store remembers it. Save the body before you do slow work.
+- The default store lives in memory. It is lost on restart, is not shared between processes, and drops the oldest entry after 4096 deliveries.
+- If you pass your own `MemoryReplayStore`, its `ttl_seconds` must be longer than twice `tolerance_seconds`. The default store does this by itself.
+- Only HMAC-SHA256 schemes are supported.
 
 ## Built-in providers
 
@@ -41,7 +68,7 @@ Always pass the raw request body (`bytes`, `bytearray`, or `memoryview`). Passin
 | `slack` | `X-Slack-Signature`, `X-Slack-Request-Timestamp` | `v0=<hex>` over `v0:<ts>:<body>` |
 | `shopify` | `X-Shopify-Hmac-Sha256` | base64 HMAC-SHA256 |
 | `linear` | `Linear-Signature` | hex HMAC-SHA256 |
-| `svix` | `webhook-id`, `webhook-timestamp`, `webhook-signature` | `v1,<base64>` list, `whsec_` secret prefix |
+| `svix` | `svix-id`, `svix-timestamp`, `svix-signature`, or the same three with `webhook-` | `v1,<base64>` list, `whsec_` secret prefix |
 
 Provider names are case-insensitive. Header names are normalized case-insensitively; a duplicate or ambiguous signature header is rejected with `duplicate_header`.
 
@@ -69,6 +96,7 @@ Registering an alias that is already bound raises `duplicate_provider` unless `r
 
 ```python
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from pyhookverify import HookVerifyError, WebhookVerifier
 
 app = FastAPI()
@@ -77,9 +105,9 @@ verifier = WebhookVerifier(["secret"], "github")
 @app.post("/webhooks/github")
 async def github_webhook(request: Request):
     try:
-        verifier.verify(dict(request.headers), await request.body())
+        verifier.verify(request.headers, await request.body())
     except HookVerifyError as exc:
-        return {"error": exc.code}, 401
+        return JSONResponse({"error": exc.code}, status_code=401)
     return {"ok": True}
 ```
 
@@ -95,7 +123,7 @@ verifier = WebhookVerifier(["secret"], "stripe")
 @csrf_exempt
 def stripe_webhook(request):
     try:
-        verifier.verify(dict(request.headers), request.body)
+        verifier.verify(request.headers, request.body)
     except HookVerifyError as exc:
         return HttpResponse(exc.code, status=401)
     return HttpResponse("ok")
@@ -113,7 +141,7 @@ verifier = WebhookVerifier(["secret"], "shopify")
 @app.post("/webhooks/shopify")
 def shopify_webhook():
     try:
-        verifier.verify(dict(request.headers), request.get_data())
+        verifier.verify(request.headers, request.get_data())
     except HookVerifyError as exc:
         return {"error": exc.code}, 401
     return {"ok": True}
@@ -132,7 +160,7 @@ verifier = WebhookVerifier(["secret"], "svix")
 
 async def svix_webhook(request: Request):
     try:
-        verifier.verify(dict(request.headers), await request.body())
+        verifier.verify(request.headers, await request.body())
     except HookVerifyError as exc:
         return JSONResponse({"error": exc.code}, status_code=401)
     return JSONResponse({"ok": True})
@@ -166,12 +194,14 @@ All comparisons use `hmac.compare_digest` on decoded, equal-length `bytes` only.
 ## Custom providers
 
 ```python
-from pyhookverify import Provider, WebhookVerifier, register_provider
+from pyhookverify import HookVerifyError, Provider, WebhookVerifier, decode_hex, register_provider
 
 def parse_acme(headers, raw_body):
-    sig = headers["X-Acme-Signature"]
-    from pyhookverify import decode_hex
-    return None, [decode_hex(sig)], raw_body
+    # Frameworks change the case of header names, so compare them in lower case.
+    values = [value for name, value in headers.items() if name.lower() == "x-acme-signature"]
+    if len(values) != 1:
+        raise HookVerifyError("missing_header", "need exactly one X-Acme-Signature")
+    return None, [decode_hex(values[0])], raw_body
 
 register_provider(Provider("acme", parse_acme))
 verifier = WebhookVerifier(["secret"], "acme")
