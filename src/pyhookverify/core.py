@@ -23,7 +23,8 @@ class WebhookVerifier:
             linear, svix, or a custom provider) or alias such as
             ``standard-webhooks``. Aliases resolve to the canonical provider.
         replay_store: Store that enforces one-time consumption. Defaults to a
-            bounded in-memory store.
+            bounded in-memory store that remembers a delivery for at least
+            10 minutes and for as long as its timestamp is accepted.
         tolerance_seconds: Maximum accepted past/future timestamp skew.
         clock: Zero-argument callable returning POSIX seconds.
         max_candidate_signatures: Hard cap on signature values per request.
@@ -96,8 +97,11 @@ class WebhookVerifier:
         self._clock = clock if clock is not None else current_time
         if not callable(self._clock):
             raise HookVerifyError("invalid_config", "clock must be callable")
+        # A timestamp may be accepted from tolerance before it to tolerance after
+        # it, so the default store must remember a delivery for longer than both.
         self.replay_store = replay_store if replay_store is not None else MemoryReplayStore(
-            clock=self._clock
+            ttl_seconds=max(600, 2 * tolerance_seconds + 1),
+            clock=self._clock,
         )
         if not isinstance(self.replay_store, ReplayStore):
             raise HookVerifyError("invalid_config", "replay_store must implement ReplayStore")
