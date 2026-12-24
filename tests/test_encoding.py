@@ -1,5 +1,7 @@
 """Strict decoding and constant-time comparison tests."""
 
+import base64
+import random
 import unittest
 
 from pyhookverify import HookVerifyError, ct_equal, decode_base64, decode_hex, parse_timestamp
@@ -102,6 +104,99 @@ class Base64Tests(unittest.TestCase):
     def test_non_string_rejected(self):
         with self.assertRaises(HookVerifyError):
             decode_base64(b"Zg==")
+
+
+HEX_ALPHABET = "0123456789abcdefABCDEF"
+B64_ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+WHITESPACE = " \t\r\n\x0b\x0c"
+# Empty, short, and both sides of the 3 and 4 character groups and of common digest and block sizes.
+LENGTHS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 15, 16, 17, 31, 32, 33, 63, 64, 65]
+
+
+class DecoderPropertyTests(unittest.TestCase):
+    """Seeded checks over many generated values. Every run sees the same ones."""
+
+    def setUp(self):
+        self.rng = random.Random(0)
+
+    def random_bytes(self, length):
+        return bytes(self.rng.randrange(256) for _ in range(length))
+
+    def insert(self, text, extra):
+        at = self.rng.randrange(len(text) + 1)
+        return text[:at] + extra + text[at:]
+
+    def assert_rejected(self, decode, value):
+        with self.subTest(decoder=decode.__name__, value=value):
+            with self.assertRaises(HookVerifyError) as cm:
+                decode(value)
+            self.assertEqual(cm.exception.code, "invalid_encoding")
+
+    def test_canonical_values_round_trip(self):
+        for length in LENGTHS[1:]:
+            for _ in range(10):
+                raw = self.random_bytes(length)
+                encoded = base64.b64encode(raw).decode("ascii")
+                self.assertEqual(decode_base64(encoded), raw)
+                mixed = "".join(self.rng.choice((c, c.upper())) for c in raw.hex())
+                self.assertEqual(decode_hex(mixed), raw)
+
+    def test_damaged_hex_is_rejected(self):
+        self.assert_rejected(decode_hex, "")
+        for length in LENGTHS[1:]:
+            valid = self.random_bytes(length).hex()
+            self.assert_rejected(decode_hex, valid[:-1])
+            # Two characters keep the length even, so the alphabet check has to catch these.
+            for bad in (self.rng.choice(WHITESPACE), self.rng.choice("gGzZxX-_+/=")):
+                self.assert_rejected(decode_hex, self.insert(valid, bad + self.rng.choice(HEX_ALPHABET)))
+
+    def test_damaged_base64_is_rejected(self):
+        self.assert_rejected(decode_base64, "")
+        for length in LENGTHS[1:]:
+            valid = base64.b64encode(self.random_bytes(length)).decode("ascii")
+            self.assert_rejected(decode_base64, valid[:-1])
+            self.assert_rejected(decode_base64, valid + "=")
+            self.assert_rejected(decode_base64, valid + "====")
+            # Four characters keep the length a multiple of 4, so the alphabet check has to catch these.
+            for bad in (self.rng.choice(WHITESPACE), self.rng.choice("-_.!")):
+                filler = "".join(self.rng.choice(B64_ALPHABET) for _ in range(3))
+                self.assert_rejected(decode_base64, self.insert(valid, bad + filler))
+
+    def test_every_nonzero_slack_bit_is_rejected(self):
+        # One leftover byte leaves 4 unused bits in the last character, two leave 2.
+        for tail, slack in ((1, 16), (2, 4)):
+            for length in (tail, tail + 3, tail + 30, tail + 63):
+                encoded = base64.b64encode(self.random_bytes(length)).decode("ascii")
+                body, padding = encoded.rstrip("="), "=" * (3 - tail)
+                last = B64_ALPHABET.index(body[-1])
+                self.assertEqual(last % slack, 0)
+                for bits in range(1, slack):
+                    self.assert_rejected(decode_base64, body[:-1] + B64_ALPHABET[last + bits] + padding)
+
+    def test_random_strings_are_canonical_or_rejected(self):
+        accepted = {"hex": 0, "base64": 0}
+        rejected = {"hex": 0, "base64": 0}
+        for name, decode, alphabet in (
+            ("hex", decode_hex, HEX_ALPHABET + "g "),
+            ("base64", decode_base64, B64_ALPHABET + "==- "),
+        ):
+            for _ in range(3000):
+                length = self.rng.randrange(13)
+                value = "".join(self.rng.choice(alphabet) for _ in range(length))
+                try:
+                    decoded = decode(value)
+                except HookVerifyError as error:
+                    self.assertEqual(error.code, "invalid_encoding")
+                    rejected[name] += 1
+                    continue
+                accepted[name] += 1
+                if name == "hex":
+                    self.assertEqual(decoded.hex(), value.lower())
+                else:
+                    self.assertEqual(base64.b64encode(decoded).decode("ascii"), value)
+        for name in accepted:
+            self.assertGreater(accepted[name], 0)
+            self.assertGreater(rejected[name], 0)
 
 
 class TimestampTests(unittest.TestCase):
