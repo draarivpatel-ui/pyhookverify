@@ -7,10 +7,10 @@ It needs Python 3.9 or newer and nothing else. Signatures are checked over the e
 ## Install
 
 ```bash
-pip install git+https://github.com/draarivpatel-ui/pyhookverify
+python3 -m pip install pyhookverify
 ```
 
-The package is not on PyPI yet, so `pip install pyhookverify` does not work.
+For a source checkout, use `python3 -m pip install .`.
 
 ## Quick start
 
@@ -243,4 +243,4 @@ The deterministic tests cover all six providers, provider aliases, strict hex an
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](https://github.com/draarivpatel-ui/pyhookverify/blob/main/LICENSE).
