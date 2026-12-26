@@ -2,7 +2,7 @@
 
 import hmac
 import hashlib
-from typing import Callable, Optional, Sequence
+from typing import Callable, Optional, Sequence, Union
 
 from .encoding import ct_equal, current_time, is_blank
 from .errors import HookVerifyError, Headers, ReplayStore, VerificationResult
@@ -120,7 +120,7 @@ class WebhookVerifier:
                 raise HookVerifyError("future_timestamp", "timestamp is too far in the future")
             raise HookVerifyError("stale_timestamp", "timestamp is too old")
 
-    def verify(self, headers: Headers, raw_body: bytes) -> VerificationResult:
+    def verify(self, headers: Headers, raw_body: Union[bytes, bytearray, memoryview]) -> VerificationResult:
         """Verify a request or raise ``HookVerifyError``.
 
         ``raw_body`` must be ``bytes``, ``bytearray``, or ``memoryview``. Never

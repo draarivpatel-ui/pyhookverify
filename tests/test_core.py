@@ -4,6 +4,7 @@ import base64
 import hashlib
 import hmac
 import unittest
+from typing import get_args, get_type_hints
 
 from pyhookverify import (
     MAX_CANDIDATE_SIGNATURES,
@@ -121,6 +122,10 @@ class BodyTypeTests(unittest.TestCase):
         body = b"abc"
         result = self.verifier().verify(github_header(SECRET, body), body)
         self.assertEqual(result.provider, "github")
+
+    def test_body_annotation_includes_all_documented_buffers(self):
+        annotation = get_type_hints(WebhookVerifier.verify)["raw_body"]
+        self.assertEqual(set(get_args(annotation)), {bytes, bytearray, memoryview})
 
     def test_bytearray_accepted(self):
         body = b"abc"
