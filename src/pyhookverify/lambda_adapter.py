@@ -9,6 +9,8 @@ from .errors import HookVerifyError, VerificationResult
 
 def verify_event(verifier: WebhookVerifier, event: Mapping[str, object]) -> VerificationResult:
     """Verify an API Gateway event without parsing or re-serializing its body."""
+    if not isinstance(event, Mapping):
+        raise HookVerifyError("invalid_body", "expected an API Gateway event mapping")
     body = event.get("body")
     encoded = event.get("isBase64Encoded", False)
     if not isinstance(body, str) or not isinstance(encoded, bool):

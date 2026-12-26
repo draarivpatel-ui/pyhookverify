@@ -193,6 +193,10 @@ def lambda_handler(event, context):
     return {"statusCode": 200, "body": "ok"}
 ```
 
+AWS can run several copies of the function at once, and each has its own
+memory. The default replay store therefore misses a repeat that reaches
+another copy. Pass a shared store as `replay_store` if that matters to you.
+
 ## Key rotation and replay defense
 
 Pass a sequence of secrets. Each is tried in order; `VerificationResult.secret_index` tells you which one matched.

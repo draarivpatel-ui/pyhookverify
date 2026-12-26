@@ -43,6 +43,12 @@ class LambdaAdapterTests(unittest.TestCase):
                     verify_event(self.verifier, {"body": body, "isBase64Encoded": encoded})
                 self.assertEqual(cm.exception.code, "invalid_body")
 
+    def test_invalid_event(self):
+        for event in (None, [], "event", 1):
+            with self.subTest(event=event), self.assertRaises(HookVerifyError) as cm:
+                verify_event(self.verifier, event)
+            self.assertEqual(cm.exception.code, "invalid_body")
+
     def test_multi_value_headers_preserve_repeated_values(self):
         event = self.event(b"test")
         event["body"] = "test"
