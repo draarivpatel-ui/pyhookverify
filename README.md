@@ -169,6 +169,34 @@ async def svix_webhook(request: Request):
 app.add_route("/webhooks/svix", svix_webhook, methods=["POST"])
 ```
 
+### AWS Lambda with API Gateway
+
+Pass the proxy event directly to `verify_event`. It encodes a plain text
+body as UTF-8 or decodes a base64 body once when `isBase64Encoded` is true.
+Keep JSON parsing until after verification. Set `GITHUB_WEBHOOK_SECRET` in
+the function's environment.
+
+```python
+import os
+
+from pyhookverify import HookVerifyError, WebhookVerifier
+from pyhookverify.lambda_adapter import verify_event
+
+verifier = WebhookVerifier([os.environ["GITHUB_WEBHOOK_SECRET"]], "github")
+
+
+def lambda_handler(event, context):
+    try:
+        verify_event(verifier, event)
+    except HookVerifyError as exc:
+        return {"statusCode": 401, "body": exc.code}
+    return {"statusCode": 200, "body": "ok"}
+```
+
+AWS can run several copies of the function at once, and each has its own
+memory. The default replay store therefore misses a repeat that reaches
+another copy. Pass a shared store as `replay_store` if that matters to you.
+
 ## Key rotation and replay defense
 
 Pass a sequence of secrets. Each is tried in order; `VerificationResult.secret_index` tells you which one matched.
