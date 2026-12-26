@@ -6,8 +6,6 @@ never compares strings and never parses JSON.
 """
 
 import base64
-import hmac
-import hashlib
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -142,11 +140,6 @@ def _one_header(headers: Headers, name: str, *, required: bool = True) -> Option
     if not isinstance(value, str) or not value.strip():
         raise HookVerifyError("missing_header", "empty header: %s" % name)
     return value
-
-
-def _hmac_sha256(secret: str, payload: bytes) -> bytes:
-    key = secret.encode("utf-8")
-    return hmac.new(key, payload, hashlib.sha256).digest()
 
 
 def _simple_hex_provider(
