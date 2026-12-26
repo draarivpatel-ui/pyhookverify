@@ -14,7 +14,6 @@ import time
 from .errors import HookVerifyError
 
 _HEX_RE = re.compile(r"\A[0-9a-fA-F]*\Z")
-_INT_RE = re.compile(r"\A-?[0-9]+\Z")
 # RFC 4648 canonical base64: padded, no whitespace, no URL-safe alphabet.
 _B64_RE = re.compile(r"\A[A-Za-z0-9+/]*(?:==|=)?\Z")
 
