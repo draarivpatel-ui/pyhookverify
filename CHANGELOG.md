@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0 - 2026-12-26
+
+- New: `pyhookverify.lambda_adapter.verify_event` verifies an API Gateway event in AWS Lambda. It decodes a base64 body once, keeps a plain body as it is, and refuses a signature header that was sent twice. By @jeremyjpj0916
+- The type of `raw_body` in `verify` now also names `bytearray` and `memoryview`, which already worked.
+- Property tests for the hex and base64 decoders. By @KaranDev316
+
 ## 0.2.1 - 2026-12-24
 
 - Corrected the README installation instructions for the published package.
